@@ -101,8 +101,12 @@ function initGame() {
     const smokeClouds = [];
     let activeGrenadeCookTime = 0;
     let isCookingGrenade = false;
-    let trajectoryLine = null;    function spawnPumpkins() {
-        pumpkins.forEach(p => scene.remove(p.mesh));
+    let trajectoryLine = null;
+        function spawnPumpkins() {
+        pumpkins.forEach(p => {
+            scene.remove(p.mesh);
+            if (p.explosionMesh) scene.remove(p.explosionMesh);
+        });
         pumpkins.length = 0;
         droppedItems.forEach(d => scene.remove(d.mesh));
         droppedItems.length = 0;
@@ -120,7 +124,7 @@ function initGame() {
             pGroup.add(body, stem);
             pGroup.position.set((Math.random() - 0.5) * 300, 0, (Math.random() - 0.5) * 300);
             scene.add(pGroup);
-            pumpkins.push({ mesh: pGroup, hp: 50, maxHp: 50, item: t.item, name: t.name, active: true, explosionTimer: 0, explosionMesh: null });
+            pumpkins.push({ mesh: pGroup, hp: 1, maxHp: 1, item: t.item, name: t.name, active: true, explosionTimer: 0, explosionMesh: null });
         });
     }
     spawnPumpkins();
@@ -275,7 +279,8 @@ function initGame() {
             floorFloors.push(step);
         }
     }
-    buildingCoords.forEach(c => makeBuilding(...c));    const mkDiv = (cls, txt = '') => { let d = document.createElement('div'); d.className = cls; d.innerText = txt; document.body.appendChild(d); return d; };
+    buildingCoords.forEach(c => makeBuilding(...c));
+        const mkDiv = (cls, txt = '') => { let d = document.createElement('div'); d.className = cls; d.innerText = txt; document.body.appendChild(d); return d; };
     const crosshairUI = mkDiv('crosshair');
     const ammoUI = mkDiv('ui-ammo'), hpUI = mkDiv('ui-health'), playerHpUI = mkDiv('ui-player-hp', 'HP: 500');
     const botStatusUI = mkDiv('bot-status');
@@ -413,7 +418,8 @@ function initGame() {
         proneBtnUI.style.display = 'block';
         moveBtnUI.style.display = 'block';
         resetGameMatch();
-    }    function returnToHomeScreen() {
+    }
+        function returnToHomeScreen() {
         gameStarted = false;
         crosshairUI.style.display = 'none';
         ammoUI.style.display = 'none';
@@ -601,7 +607,8 @@ function initGame() {
             g.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
             o.start(now); o.stop(now + 0.8);
         }
-    }    let bot = null;
+    }
+        let bot = null;
     function spawnBot() {
         let botGroup = new THREE.Group();
 
@@ -660,7 +667,7 @@ function initGame() {
     }
 
     function isInsideSmoke(pos) {
-        return smokeClouds.some(s => pos.distanceTo(s.pos) <= 15);
+        return smokeClouds.some(s => pos.distanceTo(s.pos) <= 10);
     }
 
     function spawnDroppedItem(pos, itemType, itemName) {
@@ -687,10 +694,30 @@ function initGame() {
         droppedItems.push({ mesh: itemMesh, item: itemType, name: itemName });
     }
 
+    const activeExplosions = [];
+
+    function createExplosion(pos, countRedScoreOnPlayerHit = false) {
+        playSound('explosion');
+        let expGeo = new THREE.RingGeometry(0.1, 10, 32);
+        let expMat = new THREE.MeshBasicMaterial({ color: 0xff4500, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+        let expRing = new THREE.Mesh(expGeo, expMat);
+        expRing.rotation.x = -Math.PI / 2;
+        expRing.position.copy(pos);
+        expRing.position.y = 0.1;
+        scene.add(expRing);
+
+        activeExplosions.push({
+            pos: pos.clone(),
+            radius: 10,
+            expire: performance.now() + 5000,
+            mesh: expRing,
+            countRedScore: countRedScoreOnPlayerHit
+        });
+    }
+
     function triggerPumpkinExplosion(p) {
         if (!p.active) return;
         p.active = false;
-        playSound('explosion');
 
         let dropPos = p.mesh.position.clone();
         let itemType = p.item;
@@ -698,73 +725,25 @@ function initGame() {
         scene.remove(p.mesh);
 
         spawnDroppedItem(dropPos, itemType, itemName);
+        createExplosion(dropPos, true);
+    }
+        function triggerTurkeyExplosion(turkeyPos) {
+        createExplosion(turkeyPos, false);
+    }
 
-        let expGeo = new THREE.RingGeometry(0.1, 30, 32);
-        let expMat = new THREE.MeshBasicMaterial({ color: 0xff4500, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
-        let expRing = new THREE.Mesh(expGeo, expMat);
-        expRing.rotation.x = -Math.PI / 2;
-        expRing.position.copy(dropPos);
-        expRing.position.y = 0.1;
-        scene.add(expRing);
-        p.explosionMesh = expRing;
-        p.explosionTimer = performance.now() + 3000;
-
-        let pDist = camera.position.distanceTo(dropPos);
-        if (pDist <= 30 && !isInvincible && !isDead) {
-            playerHp = 0;
-            playerHpUI.innerText = `HP: 0`;
-            redScore++;
-            updateScoreboard();
-            if (redScore >= 10) {
-                triggerGameOver(false);
-            } else {
-                triggerDeath();
-            }
+    function resetToM1Garand(depletedWeaponName = null) {
+        if (depletedWeaponName) {
+            let idx = weaponsList.findIndex(w => w.name === depletedWeaponName);
+            if (idx > -1) weaponsList.splice(idx, 1);
         }
-
-        if (bot && bot.hp > 0 && !bot.isRespawning) {
-            let bDist = bot.mesh.position.distanceTo(dropPos);
-            if (bDist <= 30) {
-                handleBotDefeat();
-            }
+        if (weaponsList.length === 0) {
+            weaponsList = JSON.parse(JSON.stringify(defaultWeaponsList));
         }
-    }    function triggerTurkeyExplosion(turkeyPos) {
-        playSound('explosion');
-        let expGeo = new THREE.RingGeometry(0.1, 30, 32);
-        let expMat = new THREE.MeshBasicMaterial({ color: 0xff4500, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
-        let expRing = new THREE.Mesh(expGeo, expMat);
-        expRing.rotation.x = -Math.PI / 2;
-        expRing.position.copy(turkeyPos);
-        expRing.position.y = 0.1;
-        scene.add(expRing);
-        setTimeout(() => scene.remove(expRing), 3000);
-
-        let hitLiving = false;
-        let pDist = camera.position.distanceTo(turkeyPos);
-        if (pDist <= 30) {
-            hitLiving = true;
-            if (!isInvincible && !isDead) {
-                playerHp = 0;
-                playerHpUI.innerText = `HP: 0`;
-                triggerDeath();
-            }
-        }
-        if (bot && bot.hp > 0 && !bot.isRespawning) {
-            let bDist = bot.mesh.position.distanceTo(turkeyPos);
-            if (bDist <= 30) {
-                hitLiving = true;
-                handleBotDefeat();
-            }
-        }
-        turkeys.forEach(t => {
-            if (t.hp > 0 && t.mesh.position.distanceTo(turkeyPos) <= 30) {
-                hitLiving = true;
-                t.hp = 0;
-                scene.remove(t.mesh);
-                spawnDroppedItem(t.mesh.position.clone(), Math.random() < 0.5 ? 'Smoke Grenade' : 'Frag Grenade', Math.random() < 0.5 ? 'Smoke Grenade' : 'Frag Grenade');
-                spawnTurkey();
-            }
-        });
+        rebuildWeaponBar();
+        let m1 = weaponsList.find(w => w.name === 'M1 Garand') || defaultWeaponsList[0];
+        curWeapon = { ...m1 };
+        applyWeaponMeshColors(curWeapon);
+        updateUI();
     }
 
     function throwFragGrenade() {
@@ -788,7 +767,7 @@ function initGame() {
         let smokeMesh = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 16), new THREE.MeshBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.6 }));
         smokeMesh.position.copy(pos);
         scene.add(smokeMesh);
-        smokeClouds.push({ pos: pos.clone(), mesh: smokeMesh, expire: performance.now() + 15000 });
+        smokeClouds.push({ pos: pos.clone(), mesh: smokeMesh, expire: performance.now() + 20000 });
     }
 
     function shoot() {
@@ -808,31 +787,30 @@ function initGame() {
             curWeapon.cur--;
             updateUI();
 
-            if (curWeapon.cur <= 0 && ['Bazooka', 'Flare Gun', 'Smoke Grenade', 'Frag Grenade'].includes(curWeapon.name)) {
-                let idx = weaponsList.findIndex(w => w.name === curWeapon.name);
-                if (idx > -1) weaponsList.splice(idx, 1);
-                weaponsList = weaponsList.length > 0 ? weaponsList : JSON.parse(JSON.stringify(defaultWeaponsList));
-                rebuildWeaponBar();
-                curWeapon = { ...weaponsList[0] };
-                applyWeaponMeshColors(curWeapon);
-                updateUI();
+            let firedWeaponName = curWeapon.name;
+            let firedWeaponType = curWeapon.type;
+            let firedWeaponDmg = curWeapon.dmg;
+            let firedWeaponRange = curWeapon.maxRange;
+
+            if (curWeapon.cur <= 0 && ['Bazooka', 'Flare Gun', 'Smoke Grenade', 'Frag Grenade'].includes(firedWeaponName)) {
+                resetToM1Garand(firedWeaponName);
             }
 
-            if (curWeapon.name === 'Bazooka') {
+            if (firedWeaponName === 'Bazooka') {
                 playSound('explosion');
                 handleBotDefeat();
                 return;
-            } else if (curWeapon.name === 'Flare Gun') {
+            } else if (firedWeaponName === 'Flare Gun') {
                 playSound('shot');
                 handleBotDefeat();
                 return;
-            } else if (curWeapon.name === 'Smoke Grenade') {
+            } else if (firedWeaponName === 'Smoke Grenade') {
                 playSound('shot');
                 deploySmokeGrenade(camera.position.clone());
                 return;
-            } else if (curWeapon.name === 'Frag Grenade') {
+            } else if (firedWeaponName === 'Frag Grenade') {
                 return;
-            } else if (curWeapon.type === 'shotgun') {
+            } else if (firedWeaponType === 'shotgun') {
                 playSound('shotgun');
             } else {
                 playSound('shot');
@@ -849,31 +827,30 @@ function initGame() {
             if (hits.length > 0) {
                 let hitObj = hits[0].object;
                 let distance = camera.position.distanceTo(hits[0].point);
-                if (distance <= curWeapon.maxRange) {
+                if (distance <= firedWeaponRange) {
                     let hitPumpkin = pumpkins.find(p => p.active && (p.mesh === hitObj || p.mesh.children.includes(hitObj)));
                     if (hitPumpkin) {
-                        let finalDmg = Math.max(1, Math.round(curWeapon.dmg * (1 - (distance / curWeapon.maxRange))));
-                        hitPumpkin.hp -= finalDmg;
+                        hitPumpkin.hp -= firedWeaponDmg;
                         if (hitPumpkin.hp <= 0) triggerPumpkinExplosion(hitPumpkin);
                         return;
                     }
 
                     let hitTurkey = turkeys.find(t => t.hp > 0 && (t.mesh === hitObj || t.mesh.children.includes(hitObj)));
                     if (hitTurkey) {
-                        hitTurkey.hp -= curWeapon.dmg;
-                        hitTurkey.isAgro = true;
+                        hitTurkey.hp -= firedWeaponDmg;
                         if (hitTurkey.hp <= 0) {
                             scene.remove(hitTurkey.mesh);
                             spawnDroppedItem(hitTurkey.mesh.position.clone(), Math.random() < 0.5 ? 'Smoke Grenade' : 'Frag Grenade', Math.random() < 0.5 ? 'Smoke Grenade' : 'Frag Grenade');
                             spawnTurkey();
+                        } else {
+                            hitTurkey.isAgro = true;
                         }
                         return;
                     }
 
                     if (bot && bot.hp > 0 && !bot.isRespawning) {
                         bot.alertTimer = performance.now() + 5000;
-                        let finalDamage = Math.max(1, Math.round(curWeapon.dmg * (1 - (distance / curWeapon.maxRange))));
-                        bot.hp -= finalDamage;
+                        bot.hp -= firedWeaponDmg;
                         bot.showHpUntil = performance.now() + 3000;
                         if (bot.hp <= 0 && !bot.isRespawning) handleBotDefeat();
                     }
@@ -906,13 +883,7 @@ function initGame() {
                     triggerDeath();
                 } else {
                     throwFragGrenade();
-                    let idx = weaponsList.findIndex(w => w.name === 'Frag Grenade');
-                    if (idx > -1) weaponsList.splice(idx, 1);
-                    weaponsList = weaponsList.length > 0 ? weaponsList : JSON.parse(JSON.stringify(defaultWeaponsList));
-                    rebuildWeaponBar();
-                    curWeapon = { ...weaponsList[0] };
-                    applyWeaponMeshColors(curWeapon);
-                    updateUI();
+                    resetToM1Garand('Frag Grenade');
                 }
             }
             cb(false);
@@ -951,11 +922,12 @@ function initGame() {
     };
 
     const reloadBtnUI = mkBtn('reloadBtn', 'RELOAD', () => {
-        if (gameStarted && !isDead && !curWeapon.isReloading) {
+        if (gameStarted && !isDead && !curWeapon.isReloading && !['Bazooka', 'Flare Gun', 'Smoke Grenade', 'Frag Grenade'].includes(curWeapon.name)) {
             curWeapon.isReloading = true; updateUI();
             setTimeout(() => { curWeapon.cur = curWeapon.max; curWeapon.isReloading = false; updateUI(); }, curWeapon.rt);
         }
-    });    const dismountBtnUI = mkDiv('dismountBtn', 'DISMOUNT');
+    });
+        const dismountBtnUI = mkDiv('dismountBtn', 'DISMOUNT');
     dismountBtnUI.id = 'dismountBtn';
     dismountBtnUI.onclick = () => {
         if (!gatlingGunPlaced) return;
@@ -984,11 +956,18 @@ function initGame() {
         if (activePumpkinItem === 'Gatling Gun') {
             if (!gatlingGunPlaced && !isHoldingGatling) {
                 isHoldingGatling = true;
+                gatlingBullets = 100;
+                let targetItem = droppedItems.find(d => d.item === 'Gatling Gun');
+                if (targetItem) {
+                    scene.remove(targetItem.mesh);
+                    let idx = droppedItems.indexOf(targetItem);
+                    if (idx > -1) droppedItems.splice(idx, 1);
+                }
                 pumpkinPickupUI.innerText = 'PLACE GATLING GUN';
             } else if (isHoldingGatling) {
                 isHoldingGatling = false;
                 gatlingGunPlaced = true;
-                gatlingBullets = 100;
+                if (gatlingBullets <= 0) gatlingBullets = 100;
                 gatlingMesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), new THREE.MeshStandardMaterial({ color: 0x444444 }));
                 gatlingMesh.position.copy(camera.position);
                 gatlingMesh.position.y = 0.5;
@@ -1007,7 +986,7 @@ function initGame() {
                 reloadBtnUI.style.display = 'none';
                 menuBtn.style.display = 'none';
                 wBar.classList.remove('open');
-            } else if (gatlingGunPlaced && camera.position.distanceTo(gatlingMesh.position) <= gatlingPickupDistance) {
+            } else if (gatlingGunPlaced && gatlingMesh && camera.position.distanceTo(gatlingMesh.position) <= gatlingPickupDistance) {
                 gatlingGunPlaced = false;
                 isHoldingGatling = true;
                 scene.remove(gatlingMesh);
@@ -1103,12 +1082,15 @@ function initGame() {
 
             if (gatlingBullets <= 0) {
                 gatlingGunPlaced = false;
-                scene.remove(gatlingMesh);
-                gatlingMesh = null;
+                isHoldingGatling = false;
+                activePumpkinItem = null;
+                activePumpkinWeaponName = null;
+                if (gatlingMesh) { scene.remove(gatlingMesh); gatlingMesh = null; }
                 gatlingWheelUI.style.display = 'none';
                 turretCanvas.style.display = 'none';
                 dismountBtnUI.style.display = 'none';
                 wContainer.visible = true;
+                resetToM1Garand();
 
                 shootBtnUI.style.display = 'block';
                 moveBtnUI.style.display = 'block';
@@ -1135,9 +1117,14 @@ function initGame() {
     window.ontouchstart = e => { if (gameStarted && !isDead && e.touches.length && !(gatlingGunPlaced && isTouchingWheel)) { tX = e.touches[0].clientX; tY = e.touches[0].clientY; } };
 
     let hpVec = new THREE.Vector3();
+    let lastFrameTime = performance.now();
 
     function animate() {
         requestAnimationFrame(animate);
+        let now = performance.now();
+        let dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+        lastFrameTime = now;
+
         flash.visible = false;
         if (!gameStarted || isDead) {
             renderer.render(scene, camera);
@@ -1169,28 +1156,66 @@ function initGame() {
             verticalVelocity -= 0.01;
         }
 
-        let now = performance.now();
-        smokeClouds.forEach((s, idx) => {
-            if (now >= s.expire) {
-                scene.remove(s.mesh);
-                smokeClouds.splice(idx, 1);
+        for (let i = smokeClouds.length - 1; i >= 0; i--) {
+            if (now >= smokeClouds[i].expire) {
+                scene.remove(smokeClouds[i].mesh);
+                smokeClouds.splice(i, 1);
             }
-        });
+        }
 
-        turkeys.forEach(t => {
-            let distToPlayer = t.mesh.position.distanceTo(camera.position);
-            if (distToPlayer <= 5) {
-                if (!isInvincible && !isDead) {
-                    playerHp -= 50 * 0.016;
-                    playerHpUI.innerText = `HP: ${Math.max(0, Math.round(playerHp))}`;
-                    if (playerHp <= 0) triggerDeath();
+        for (let i = activeExplosions.length - 1; i >= 0; i--) {
+            let exp = activeExplosions[i];
+            if (now >= exp.expire) {
+                if (exp.mesh) scene.remove(exp.mesh);
+                activeExplosions.splice(i, 1);
+                continue;
+            }
+
+            if (!isInvincible && !isDead && camera.position.distanceTo(exp.pos) <= exp.radius) {
+                playerHp = 0;
+                playerHpUI.innerText = `HP: 0`;
+                if (exp.countRedScore) {
+                    redScore++;
+                    updateScoreboard();
+                    if (redScore >= 10) {
+                        triggerGameOver(false);
+                    } else {
+                        triggerDeath();
+                    }
+                } else {
+                    triggerDeath();
                 }
             }
 
-            if (t.isAgro && !isInsideSmoke(t.mesh.position)) {
-                let dir = new THREE.Vector3().subVectors(camera.position, t.mesh.position).normalize();
-                t.mesh.position.addScaledVector(dir, 0.03);
-                t.mesh.lookAt(camera.position.x, t.mesh.position.y, camera.position.z);
+            if (bot && bot.hp > 0 && !bot.isRespawning && bot.mesh.position.distanceTo(exp.pos) <= exp.radius) {
+                handleBotDefeat();
+            }
+
+            turkeys.forEach(t => {
+                if (t.hp > 0 && t.mesh.position.distanceTo(exp.pos) <= exp.radius) {
+                    t.hp = 0;
+                    scene.remove(t.mesh);
+                    spawnDroppedItem(t.mesh.position.clone(), Math.random() < 0.5 ? 'Smoke Grenade' : 'Frag Grenade', Math.random() < 0.5 ? 'Smoke Grenade' : 'Frag Grenade');
+                    spawnTurkey();
+                }
+            });
+        }
+
+        turkeys.forEach(t => {
+            if (t.hp <= 0) return;
+            let distToPlayer = t.mesh.position.distanceTo(camera.position);
+
+            if (t.isAgro) {
+                if (distToPlayer <= 5 && !isInvincible && !isDead) {
+                    playerHp -= 50 * dt;
+                    playerHpUI.innerText = `HP: ${Math.max(0, Math.round(playerHp))}`;
+                    if (playerHp <= 0) triggerDeath();
+                }
+                if (!isInsideSmoke(t.mesh.position)) {
+                    let dir = new THREE.Vector3().subVectors(camera.position, t.mesh.position).normalize();
+                    t.mesh.position.addScaledVector(dir, 0.03);
+                    t.mesh.lookAt(camera.position.x, t.mesh.position.y, camera.position.z);
+                }
             } else {
                 if (t.mesh.position.distanceTo(t.targetPos) < 3) {
                     t.targetPos.set((Math.random() - 0.5) * 300, 0, (Math.random() - 0.5) * 300);
@@ -1202,10 +1227,6 @@ function initGame() {
         });
 
         pumpkins.forEach(p => {
-            if (p.explosionTimer && now >= p.explosionTimer) {
-                if (p.explosionMesh) { scene.remove(p.explosionMesh); p.explosionMesh = null; }
-                p.explosionTimer = 0;
-            }
             if (p.active && bot && bot.hp > 0 && !bot.isRespawning) {
                 let pDistToBot = bot.mesh.position.distanceTo(p.mesh.position);
                 let pDistToPlayer = camera.position.distanceTo(p.mesh.position);
@@ -1222,18 +1243,22 @@ function initGame() {
         });
 
         let nearbyItem = droppedItems.find(d => camera.position.distanceTo(d.mesh.position) <= 5);
-        if (nearbyItem && !activePumpkinItem && !isHoldingGatling && !gatlingGunPlaced) {
+        if (isHoldingGatling) {
+            activePumpkinItem = 'Gatling Gun';
+            pumpkinPickupUI.innerText = 'PLACE GATLING GUN';
+            pumpkinPickupUI.style.display = 'block';
+        } else if (gatlingGunPlaced && gatlingMesh && camera.position.distanceTo(gatlingMesh.position) <= gatlingPickupDistance) {
+            activePumpkinItem = 'Gatling Gun';
+            pumpkinPickupUI.innerText = 'MOVE GATLING GUN';
+            pumpkinPickupUI.style.display = 'block';
+        } else if (nearbyItem) {
             activePumpkinItem = nearbyItem.item;
             activePumpkinWeaponName = nearbyItem.name;
             pumpkinPickupUI.innerText = nearbyItem.name;
             pumpkinPickupUI.style.display = 'block';
-        } else if (gatlingGunPlaced && camera.position.distanceTo(gatlingMesh.position) <= gatlingPickupDistance) {
-            pumpkinPickupUI.innerText = 'MOVE GATLING GUN';
-            pumpkinPickupUI.style.display = 'block';
-        } else if (isHoldingGatling) {
-            pumpkinPickupUI.innerText = 'PLACE GATLING GUN';
-            pumpkinPickupUI.style.display = 'block';
-        } else if (!nearbyItem && !isHoldingGatling && !gatlingGunPlaced) {
+        } else {
+            activePumpkinItem = null;
+            activePumpkinWeaponName = null;
             pumpkinPickupUI.style.display = 'none';
         }
 
@@ -1265,9 +1290,9 @@ function initGame() {
                         bot.lastShot = now;
                         playSound('bot_shot');
                         if (!isInvincible && !isDead) {
-                            let damage = Math.max(1, Math.round((bot.weapon.dmg * 0.4) * (1 - (distToPlayer / bot.weapon.maxRange))));
+                            let damage = Math.max(1, Math.round(bot.weapon.dmg * 0.4));
                             playerHp -= damage;
-                            playerHpUI.innerText = `HP: ${Math.max(0, playerHp)}`;
+                            playerHpUI.innerText = `HP: ${Math.max(0, Math.round(playerHp))}`;
                             if (playerHp <= 0 && !isDead) {
                                 redScore++;
                                 updateScoreboard();
@@ -1314,13 +1339,17 @@ function initGame() {
             verticalVelocity = 0;
         }
 
-        if (bot && bot.hp > 0 && !bot.isRespawning && bot.showHpUntil && performance.now() < bot.showHpUntil) {
-            hpUI.style.display = 'block';
+        if (bot && bot.hp > 0 && !bot.isRespawning && bot.showHpUntil && now < bot.showHpUntil) {
             hpVec.set(bot.mesh.position.x, bot.mesh.position.y + 2.3, bot.mesh.position.z).project(camera);
-            hpUI.style.left = `${(hpVec.x * .5 + .5) * innerWidth}px`;
-            hpUI.style.top = `${(hpVec.y * -.5 + .5) * innerHeight}px`;
-            hpUI.innerText = `BOT HP: ${bot.hp}`;
-        } else {
+            if (hpVec.z < 1) {
+                if (hpUI.style.display !== 'block') hpUI.style.display = 'block';
+                hpUI.style.left = `${(hpVec.x * 0.5 + 0.5) * innerWidth}px`;
+                hpUI.style.top = `${(-hpVec.y * 0.5 + 0.5) * innerHeight}px`;
+                hpUI.innerText = `BOT HP: ${bot.hp}`;
+            } else if (hpUI.style.display !== 'none') {
+                hpUI.style.display = 'none';
+            }
+        } else if (hpUI.style.display !== 'none') {
             hpUI.style.display = 'none';
         }
 
@@ -1328,4 +1357,4 @@ function initGame() {
         renderer.render(scene, camera);
     }
     animate();
-                            }
+                    }
